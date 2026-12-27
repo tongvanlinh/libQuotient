@@ -33,5 +33,8 @@ quotient_add_test(NAME testkeyverification)
 quotient_add_test(NAME testcrosssigning)
 quotient_add_test(NAME testkeyimport)
 quotient_add_test(NAME testsettings)
+quotient_add_test(NAME testolmaccountlogin)
+target_link_libraries(testolmaccountlogin ${Qt}::Sql)
+quotient_add_test(NAME testkeysharing)
 quotient_add_test(NAME testthread NEEDS_MOCK_SERVER)
 

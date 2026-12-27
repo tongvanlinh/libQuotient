@@ -91,24 +91,25 @@ QFuture<void> setupPicklingKey(Connection* connection,
 
 QFuture<bool> ConnectionEncryptionData::setup(Connection* connection,
                                               std::unique_ptr<ConnectionEncryptionData>& result,
-                                              bool clearDatabase)
+                                              bool newLogin)
 {
     return setupPicklingKey(connection, result)
-        .then(connection, [connection, &result, clearDatabase] {
-            if (clearDatabase) {
-                qCInfo(E2EE) << "Clearing the database for account" << connection->objectName();
-                result->database.clear();
-            }
-            if (const auto outcome = result->database.setupOlmAccount(result->olmAccount)) {
-                if (outcome == OLM_SUCCESS) {
-                    qCDebug(E2EE) << "The existing Olm account successfully unpickled";
-                    return true;
-                }
-
-                qCritical(E2EE) << "Could not unpickle Olm account for" << connection->objectName();
+        .then(connection, [connection, &result, newLogin] {
+            const auto account =
+                newLogin ? result->database.setupOlmAccountForNewLogin(result->olmAccount)
+                         : result->database.setupOlmAccount(result->olmAccount);
+            if (account == OlmAccountSetup::Unreadable
+                || account == OlmAccountSetup::StorageError) {
+                qCritical(E2EE) << "Could not load Olm account for" << connection->objectName();
                 return false;
             }
-            qCDebug(E2EE) << "A new Olm account has been created, uploading device keys";
+            if (account == OlmAccountSetup::Restored) {
+                qCDebug(E2EE) << "The existing Olm account successfully unpickled";
+                if (!newLogin)
+                    return true;
+            } else
+                qCDebug(E2EE) << "A new Olm account has been created";
+            qCDebug(E2EE) << "Uploading device keys";
             connection->callApi<UploadKeysJob>(result->olmAccount.deviceKeys())
                 .then(connection,
                     [connection, &result] {
@@ -909,6 +910,8 @@ void ConnectionEncryptionData::doSendSessionKeyToDevices(
     const auto sendKey = [devices, this, sessionId, messageIndex, sessionKey,
                           roomId] {
         QHash<QString, QHash<QString, QJsonObject>> usersToDevicesToContent;
+        QVector<std::tuple<QString, QString, QString>> receivedDevices;
+        receivedDevices.reserve(devices.size());
         for (const auto& [targetUserId, targetDeviceId] : devices.asKeyValueRange()) {
             if (!hasOlmSession(targetUserId, targetDeviceId))
                 continue;
@@ -925,15 +928,12 @@ void ConnectionEncryptionData::doSendSessionKeyToDevices(
             usersToDevicesToContent[targetUserId][targetDeviceId] =
                 assembleEncryptedContent(keyEventJson, targetUserId,
                                          targetDeviceId);
+            receivedDevices.push_back(
+                { targetUserId, targetDeviceId,
+                  curveKeyForUserDevice(targetUserId, targetDeviceId) });
         }
         if (!usersToDevicesToContent.empty()) {
             q->sendToDevices(EncryptedEvent::TypeId, usersToDevicesToContent);
-            QVector<std::tuple<QString, QString, QString>> receivedDevices;
-            receivedDevices.reserve(devices.size());
-            for (const auto& [user, device] : devices.asKeyValueRange())
-                receivedDevices.push_back(
-                    { user, device, curveKeyForUserDevice(user, device) });
-
             database.setDevicesReceivedKey(roomId, receivedDevices,
                                            sessionId, messageIndex);
         }

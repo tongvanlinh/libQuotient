@@ -283,15 +283,38 @@ void Database::storeOlmAccount(const QOlmAccount& olmAccount)
     commit();
 }
 
-std::optional<OlmErrorCode> Database::setupOlmAccount(QOlmAccount& olmAccount)
+OlmAccountSetup Database::setupOlmAccount(QOlmAccount& olmAccount)
 {
     auto query = prepareQuery(u"SELECT pickle FROM accounts;"_s);
-    execute(query);
+    if (!query.exec()) {
+        qCritical(DATABASE) << "Failed to read the Olm account" << query.lastError();
+        return OlmAccountSetup::StorageError;
+    }
     if (query.next())
-        return olmAccount.unpickle(query.value(u"pickle"_s).toByteArray(), m_picklingKey);
+        return olmAccount.unpickle(query.value(u"pickle"_s).toByteArray(), m_picklingKey)
+                       == OLM_SUCCESS
+                   ? OlmAccountSetup::Restored
+                   : OlmAccountSetup::Unreadable;
 
     olmAccount.setupNewAccount();
-    return {};
+    return OlmAccountSetup::Created;
+}
+
+OlmAccountSetup Database::setupOlmAccountForNewLogin(QOlmAccount& olmAccount)
+{
+    transaction();
+    for (auto&& q : { u"DELETE FROM master_keys;"_s,
+                      u"DELETE FROM self_signing_keys;"_s,
+                      u"DELETE FROM user_signing_keys;"_s })
+        execute(q);
+    commit();
+
+    const auto account = setupOlmAccount(olmAccount);
+    if (account != OlmAccountSetup::Unreadable)
+        return account;
+
+    clear();
+    return setupOlmAccount(olmAccount);
 }
 
 void Database::clear()

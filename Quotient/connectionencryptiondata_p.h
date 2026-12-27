@@ -18,7 +18,7 @@ namespace _impl {
     public:
         static QFuture<bool> setup(Connection* connection,
                                    std::unique_ptr<ConnectionEncryptionData>& result,
-                                   bool clearDatabase = false);
+                                   bool newLogin = false);
 
         Connection* q;
         QOlmAccount olmAccount;

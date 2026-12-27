@@ -30,6 +30,7 @@
 Q_DECLARE_METATYPE(Quotient::GetLoginFlowsJob::LoginFlow)
 
 class TestCrossSigning;
+class TestKeySharing;
 
 namespace Quotient {
 
@@ -980,6 +981,7 @@ Q_SIGNALS:
     void ready();
 
     friend class ::TestCrossSigning;
+    friend class ::TestKeySharing;
 protected:
     //! Access the underlying ConnectionData class
     const ConnectionData* connectionData() const;

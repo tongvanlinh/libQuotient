@@ -18,6 +18,8 @@ class QOlmSession;
 class QOlmInboundGroupSession;
 class QOlmOutboundGroupSession;
 
+enum class OlmAccountSetup { Created, Restored, Unreadable, StorageError };
+
 class QUOTIENT_API Database
 {
 public:
@@ -33,7 +35,8 @@ public:
     QSqlQuery prepareQuery(const QString& queryString) const;
 
     void storeOlmAccount(const QOlmAccount& olmAccount);
-    std::optional<OlmErrorCode> setupOlmAccount(QOlmAccount &olmAccount);
+    OlmAccountSetup setupOlmAccount(QOlmAccount &olmAccount);
+    OlmAccountSetup setupOlmAccountForNewLogin(QOlmAccount &olmAccount);
     void clear();
     void saveOlmSession(const QByteArray& senderKey, const QOlmSession& session,
                         const QDateTime& timestamp);
