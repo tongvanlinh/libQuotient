@@ -10,6 +10,7 @@
 #include "events/encryptedevent.h"
 
 namespace Quotient {
+class RoomKeyEvent;
 
 struct DevicesList;
 
@@ -114,6 +115,11 @@ namespace _impl {
         void consumeDevicesList(const DevicesList &devicesList);
         bool processIfVerificationEvent(const Event& evt, bool encrypted);
         void handleEncryptedToDeviceEvent(const EncryptedEvent& event);
+        void saveRoomKeyForUnknownRoom(const RoomKeyEvent& roomKeyEvent,
+                                       const QString& senderId,
+                                       const QByteArray& olmSessionId,
+                                       const QByteArray& senderKey,
+                                       const QByteArray& senderEdKey);
 
         // This function assumes that an olm session with (user, device) exists
         std::pair<QOlmMessage::Type, QByteArray> olmEncryptMessage(

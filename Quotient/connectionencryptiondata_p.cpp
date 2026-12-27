@@ -10,6 +10,7 @@
 
 #include "events/encryptedevent.h"
 #include "events/roomkeyevent.h"
+#include "e2ee/qolminboundsession.h"
 
 #include <qt6keychain/keychain.h>
 
@@ -390,14 +391,15 @@ void ConnectionEncryptionData::handleEncryptedToDeviceEvent(const EncryptedEvent
         return;
     decryptedEvent->switchOnType(
         [this, &event, olmSessionId](const RoomKeyEvent& roomKeyEvent) {
-            if (auto* detectedRoom = q->room(roomKeyEvent.roomId())) {
+            const auto senderKey = event.senderKey().toLatin1();
+            const auto senderEdKey =
+                q->edKeyForUserDevice(event.senderId(), event.deviceId()).toLatin1();
+            if (auto* detectedRoom = q->room(roomKeyEvent.roomId()))
                 detectedRoom->handleRoomKeyEvent(roomKeyEvent, event.senderId(),
-                                                 olmSessionId, event.senderKey().toLatin1(), q->edKeyForUserDevice(event.senderId(), event.deviceId()).toLatin1());
-            } else {
-                qCDebug(E2EE)
-                    << "Encrypted event room id" << roomKeyEvent.roomId()
-                    << "is not found at the connection" << q->objectName();
-            }
+                                                 olmSessionId, senderKey, senderEdKey);
+            else
+                saveRoomKeyForUnknownRoom(roomKeyEvent, event.senderId(),
+                                          olmSessionId, senderKey, senderEdKey);
         },
         [this](const SecretSendEvent& sse) {
             emit q->secretReceived(sse.requestId(), sse.secret());
@@ -405,6 +407,26 @@ void ConnectionEncryptionData::handleEncryptedToDeviceEvent(const EncryptedEvent
         [](const Event& evt) {
             qCWarning(E2EE) << "Skipping encrypted to_device event, type" << evt.matrixType();
         });
+}
+
+void ConnectionEncryptionData::saveRoomKeyForUnknownRoom(
+    const RoomKeyEvent& roomKeyEvent, const QString& senderId,
+    const QByteArray& olmSessionId, const QByteArray& senderKey,
+    const QByteArray& senderEdKey)
+{
+    const auto roomId = roomKeyEvent.roomId();
+    const auto sessionId = roomKeyEvent.sessionId().toLatin1();
+    if (database.loadMegolmSessions(roomId).contains(sessionId))
+        return;
+
+    auto session = QOlmInboundGroupSession::create(roomKeyEvent.sessionKey());
+    if (!session || session->sessionId() != sessionId) {
+        qCWarning(E2EE) << "Ignoring an invalid room key for" << roomId;
+        return;
+    }
+    session->setSenderId(senderId);
+    session->setOlmSessionId(olmSessionId);
+    database.saveMegolmSession(roomId, *session, senderKey, senderEdKey);
 }
 
 void ConnectionEncryptionData::handleMasterKeys(const QHash<QString, CrossSigningKey>& masterKeys)
